@@ -69,6 +69,20 @@
       background: #020617; border-radius: 8px; border: 1px solid var(--border);
     }
     canvas { width: 100%; height: 190px; background: #020617; border-radius: 8px; border: 1px solid var(--border); }
+    .live-stage {
+      position: relative; width: 100%; max-height: 440px; background: #020617;
+      border-radius: 8px; border: 1px solid var(--border); overflow: hidden;
+      display: flex; justify-content: center; align-items: center; min-height: 260px;
+    }
+    .live-stage video, .live-stage img { width: 100%; max-height: 440px; object-fit: contain; display: block; }
+    .live-stage canvas {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      pointer-events: none; background: transparent; border: none;
+    }
+    input[type="text"] {
+      width: 100%; padding: 8px 10px; border-radius: 8px;
+      border: 1px solid var(--border); background: #0f172a; color: var(--text); font-size: 0.9rem;
+    }
     .hidden { display: none; }
     .meta-line { font-size: 0.82rem; color: var(--muted); }
   </style>
@@ -87,7 +101,52 @@
 
   <main>
     <section class="card">
-      <h2>1. Analisis Video Postur Duduk (Sudut Samping)</h2>
+      <h2>1. Live Stream Real-Time (Kamera HP / Webcam / IP Camera — Sudut Samping)</h2>
+      <div class="meta-line" style="margin-bottom:12px;">
+        Gunakan <b>kamera HP dari samping</b> lewat aplikasi <b>Iriun Webcam / DroidCam</b> (muncul di daftar kamera) atau <b>IP Webcam Android</b> (masukkan URL <code>http://IP:8080/video</code>).
+      </div>
+
+      <div class="grid-2" style="margin-bottom:14px;">
+        <div style="background:#0f172a; border:1px solid var(--border); border-radius:10px; padding:12px;">
+          <label for="camSelect">Mode A — Kamera Browser / HP (Iriun / DroidCam / Webcam)</label>
+          <select id="camSelect" style="margin-bottom:10px;"><option value="">Klik "Muat Daftar Kamera" atau langsung Mulai</option></select>
+          <div class="actions">
+            <button id="btnStartCam" class="primary" onclick="startLiveCam()">Mulai Live Kamera</button>
+            <button id="btnStopCam" class="secondary" onclick="stopLiveCam()" disabled>Stop</button>
+            <button class="secondary" onclick="listCameras()">Muat Kamera</button>
+          </div>
+        </div>
+
+        <div style="background:#0f172a; border:1px solid var(--border); border-radius:10px; padding:12px;">
+          <label for="ipUrl">Mode B — IP Webcam Android / RTSP CCTV</label>
+          <input id="ipUrl" type="text" placeholder="Contoh: http://192.168.43.1:8080/video" style="margin-bottom:10px;" />
+          <div class="actions">
+            <button id="btnStartIp" class="primary" onclick="startIpStream()">Mulai IP Stream</button>
+            <button id="btnStopIp" class="secondary" onclick="stopIpStream()" disabled>Stop</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="liveAlertBanner" class="alert-banner safe hidden">Menunggu deteksi live...</div>
+
+      <div class="grid-2">
+        <div class="live-stage">
+          <video id="liveVideo" autoplay playsinline muted class="hidden"></video>
+          <canvas id="liveOverlay" class="hidden"></canvas>
+          <img id="ipStreamImg" class="hidden" alt="IP Camera Live Stream" />
+          <div id="livePlaceholder" class="meta-line">Belum ada live stream aktif. Letakkan kamera HP di samping kursi (90° lateral).</div>
+        </div>
+        <div class="stats" style="align-content:start;">
+          <div class="stat"><div class="label">Status Postur Live</div><div class="val" id="liveClass">-</div></div>
+          <div class="stat"><div class="label">Confidence</div><div class="val" id="liveConf">-</div></div>
+          <div class="stat"><div class="label">Latensi Server</div><div class="val" id="liveLat">-</div></div>
+          <div class="stat"><div class="label">Durasi Postur Buruk</div><div class="val" id="liveBadDur">0.0 dtk</div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>2. Analisis Video Rekaman (MP4 / Demo Bawaan)</h2>
       <div class="controls">
         <div>
           <label for="videoFile">Upload Video MP4 (opsional)</label>
@@ -290,6 +349,150 @@
     }
 
     loadHealth();
+
+    // ================= LIVE STREAM LOGIC =================
+    let liveStream = null;
+    let liveRunning = false;
+    let badStartMs = null;
+    const captureCanvas = document.createElement('canvas');
+
+    async function listCameras() {
+      try {
+        await navigator.mediaDevices.getUserMedia({ video: true });
+        const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+        const sel = document.getElementById('camSelect');
+        sel.innerHTML = devs.map((d, i) => `<option value="${d.deviceId}">${d.label || 'Kamera ' + (i + 1)}</option>`).join('');
+      } catch (e) {
+        alert('Tidak bisa mengakses daftar kamera: ' + e.message);
+      }
+    }
+
+    async function startLiveCam() {
+      stopIpStream();
+      const devId = document.getElementById('camSelect').value;
+      const constraints = { video: devId ? { deviceId: { exact: devId } } : { width: 640, height: 480 } };
+      try {
+        liveStream = await navigator.mediaDevices.getUserMedia(constraints);
+      } catch (e) {
+        alert('Gagal membuka kamera: ' + e.message + '\nPastikan halaman dibuka lewat http://localhost:8000 dan izin kamera diaktifkan.');
+        return;
+      }
+      const vid = document.getElementById('liveVideo');
+      const ov = document.getElementById('liveOverlay');
+      vid.srcObject = liveStream;
+      vid.classList.remove('hidden');
+      ov.classList.remove('hidden');
+      document.getElementById('livePlaceholder').classList.add('hidden');
+      document.getElementById('liveAlertBanner').classList.remove('hidden');
+      document.getElementById('btnStartCam').disabled = true;
+      document.getElementById('btnStopCam').disabled = false;
+      liveRunning = true;
+      badStartMs = null;
+      vid.onloadedmetadata = () => { ov.width = vid.videoWidth; ov.height = vid.videoHeight; loopPredict(); };
+    }
+
+    function stopLiveCam() {
+      liveRunning = false;
+      if (liveStream) { liveStream.getTracks().forEach(t => t.stop()); liveStream = null; }
+      document.getElementById('liveVideo').classList.add('hidden');
+      document.getElementById('liveOverlay').classList.add('hidden');
+      document.getElementById('livePlaceholder').classList.remove('hidden');
+      document.getElementById('btnStartCam').disabled = false;
+      document.getElementById('btnStopCam').disabled = true;
+    }
+
+    async function loopPredict() {
+      const vid = document.getElementById('liveVideo');
+      const ov = document.getElementById('liveOverlay');
+      const ctx = ov.getContext('2d');
+      while (liveRunning) {
+        if (vid.readyState >= 2) {
+          captureCanvas.width = vid.videoWidth;
+          captureCanvas.height = vid.videoHeight;
+          captureCanvas.getContext('2d').drawImage(vid, 0, 0);
+          const blob = await new Promise(res => captureCanvas.toBlob(res, 'image/jpeg', 0.8));
+          const fd = new FormData();
+          fd.append('frame', blob, 'frame.jpg');
+          fd.append('conf', document.getElementById('conf').value);
+          fd.append('use_clahe', document.getElementById('clahe').checked);
+          try {
+            const r = await fetch('/api/predict-frame', { method: 'POST', body: fd });
+            if (r.ok) {
+              const d = await r.json();
+              drawLiveBox(ctx, ov.width, ov.height, d);
+              updateLiveStats(d);
+            }
+          } catch (e) {}
+        }
+        await new Promise(r => setTimeout(r, 80));
+      }
+    }
+
+    function drawLiveBox(ctx, w, h, d) {
+      ctx.clearRect(0, 0, w, h);
+      if (!d.detected || !d.bbox) return;
+      const [x1, y1, x2, y2] = d.bbox;
+      const color = d.class === 'sitting_good' ? '#22c55e' : '#ef4444';
+      ctx.strokeStyle = color; ctx.lineWidth = 4;
+      ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+      const label = `${d.class} ${(d.confidence * 100).toFixed(0)}%`;
+      ctx.font = 'bold 18px system-ui';
+      const tw = ctx.measureText(label).width;
+      ctx.fillStyle = color; ctx.fillRect(x1, Math.max(0, y1 - 28), tw + 14, 28);
+      ctx.fillStyle = '#ffffff'; ctx.fillText(label, x1 + 7, Math.max(20, y1 - 7));
+    }
+
+    function updateLiveStats(d) {
+      const clsEl = document.getElementById('liveClass');
+      clsEl.textContent = d.detected ? d.class : 'tidak terdeteksi';
+      clsEl.style.color = d.class === 'sitting_good' ? 'var(--good)' : (d.class === 'sitting_bad' ? 'var(--bad)' : 'var(--muted)');
+      document.getElementById('liveConf').textContent = d.detected ? (d.confidence * 100).toFixed(1) + '%' : '-';
+      document.getElementById('liveLat').textContent = d.latency_ms + ' ms';
+
+      const badLimit = parseFloat(document.getElementById('badSec').value) || 2.0;
+      const banner = document.getElementById('liveAlertBanner');
+      if (d.class === 'sitting_bad') {
+        if (!badStartMs) badStartMs = Date.now();
+        const dur = (Date.now() - badStartMs) / 1000;
+        document.getElementById('liveBadDur').textContent = dur.toFixed(1) + ' dtk';
+        if (dur >= badLimit) {
+          banner.className = 'alert-banner';
+          banner.textContent = `ALERT LIVE: Postur buruk sudah ${dur.toFixed(1)} detik! Mohon tegakkan punggung.`;
+        } else {
+          banner.className = 'alert-banner safe';
+          banner.textContent = `Terdeteksi membungkuk (${dur.toFixed(1)} / ${badLimit} dtk)...`;
+        }
+      } else {
+        badStartMs = null;
+        document.getElementById('liveBadDur').textContent = '0.0 dtk';
+        banner.className = 'alert-banner safe';
+        banner.textContent = d.detected ? 'POSTUR BAIK (sitting_good)' : 'Menunggu subjek terlihat dari sudut samping...';
+      }
+    }
+
+    function startIpStream() {
+      stopLiveCam();
+      const url = document.getElementById('ipUrl').value.trim();
+      if (!url) { alert('Masukkan URL IP Webcam terlebih dahulu, misal http://192.168.43.1:8080/video'); return; }
+      const conf = document.getElementById('conf').value;
+      const badSec = document.getElementById('badSec').value;
+      const clahe = document.getElementById('clahe').checked;
+      const img = document.getElementById('ipStreamImg');
+      img.src = `/api/stream?source=${encodeURIComponent(url)}&conf=${conf}&bad_seconds=${badSec}&use_clahe=${clahe}&t=${Date.now()}`;
+      img.classList.remove('hidden');
+      document.getElementById('livePlaceholder').classList.add('hidden');
+      document.getElementById('btnStartIp').disabled = true;
+      document.getElementById('btnStopIp').disabled = false;
+    }
+
+    function stopIpStream() {
+      const img = document.getElementById('ipStreamImg');
+      img.src = '';
+      img.classList.add('hidden');
+      if (!liveRunning) document.getElementById('livePlaceholder').classList.remove('hidden');
+      document.getElementById('btnStartIp').disabled = false;
+      document.getElementById('btnStopIp').disabled = true;
+    }
   </script>
 </body>
 </html>

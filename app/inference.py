@@ -110,6 +110,100 @@ class ErgoVisionEngine:
             },
         }
 
+    def predict_frame_bytes(
+        self,
+        img_bytes: bytes,
+        conf: float = 0.50,
+        use_clahe: bool = False,
+        imgsz: int = 640,
+    ) -> Dict[str, Any]:
+        """Inferensi 1 frame JPEG/PNG untuk mode live stream real-time."""
+        arr = np.frombuffer(img_bytes, dtype=np.uint8)
+        frame = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+        if frame is None:
+            raise ValueError("Frame gambar tidak valid.")
+
+        self.model.conf = float(conf)
+        proc = apply_clahe(frame) if use_clahe else frame
+        rgb = cv2.cvtColor(proc, cv2.COLOR_BGR2RGB)
+
+        t0 = time.perf_counter()
+        res = self.model(rgb, size=imgsz)
+        ms = (time.perf_counter() - t0) * 1000.0
+
+        recs = res.pandas().xyxy[0].to_dict(orient="records")
+        h, w = frame.shape[:2]
+        if recs:
+            r = recs[0]
+            return {
+                "detected": True,
+                "class": str(r["name"]),
+                "confidence": round(float(r["confidence"]), 4),
+                "bbox": [int(r["xmin"]), int(r["ymin"]), int(r["xmax"]), int(r["ymax"])],
+                "frame_size": [w, h],
+                "latency_ms": round(ms, 2),
+            }
+        return {
+            "detected": False,
+            "class": "none",
+            "confidence": 0.0,
+            "bbox": None,
+            "frame_size": [w, h],
+            "latency_ms": round(ms, 2),
+        }
+
+    def mjpeg_stream_generator(
+        self,
+        source_url: str,
+        conf: float = 0.50,
+        bad_seconds: float = 2.0,
+        use_clahe: bool = False,
+        imgsz: int = 640,
+    ):
+        """Generator MJPEG live stream dari IP Webcam Android / RTSP CCTV."""
+        self.model.conf = float(conf)
+        cap = cv2.VideoCapture(source_url)
+        if not cap.isOpened():
+            raise ValueError(f"Gagal membuka stream: {source_url}")
+
+        bad_start: Optional[float] = None
+        try:
+            while True:
+                ok, frame = cap.read()
+                if not ok:
+                    break
+                proc = apply_clahe(frame) if use_clahe else frame
+                rgb = cv2.cvtColor(proc, cv2.COLOR_BGR2RGB)
+                res = self.model(rgb, size=imgsz)
+                recs = res.pandas().xyxy[0].to_dict(orient="records")
+
+                det = None
+                cls_name = "none"
+                if recs:
+                    r = recs[0]
+                    cls_name = str(r["name"])
+                    det = (int(r["xmin"]), int(r["ymin"]), int(r["xmax"]), int(r["ymax"]), cls_name, float(r["confidence"]))
+
+                now = time.perf_counter()
+                if cls_name == "sitting_bad":
+                    if bad_start is None:
+                        bad_start = now
+                    alert_active = (now - bad_start) >= bad_seconds
+                else:
+                    bad_start = None
+                    alert_active = False
+
+                vis = draw_detection(proc, det, alert_active)
+                ok_enc, jpg = cv2.imencode(".jpg", vis, [int(cv2.IMWRITE_JPEG_QUALITY), 80])
+                if not ok_enc:
+                    continue
+                yield (
+                    b"--frame\r\n"
+                    b"Content-Type: image/jpeg\r\n\r\n" + jpg.tobytes() + b"\r\n"
+                )
+        finally:
+            cap.release()
+
     def analyze_video(
         self,
         video_path: Path,

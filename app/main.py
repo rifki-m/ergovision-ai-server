@@ -3,8 +3,8 @@ import shutil
 import uuid
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.inference import ErgoVisionEngine
@@ -42,6 +42,34 @@ def index():
 @app.get("/api/health")
 def health():
     return {"status": "ok", "model": engine.info()}
+
+
+@app.post("/api/predict-frame")
+async def predict_frame(
+    frame: UploadFile = File(...),
+    conf: float = Form(0.50),
+    use_clahe: bool = Form(False),
+):
+    data = await frame.read()
+    try:
+        return engine.predict_frame_bytes(data, conf=conf, use_clahe=use_clahe)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/stream")
+def stream_ip_camera(
+    source: str = Query(..., description="URL MJPEG/RTSP, misal http://192.168.43.1:8080/video"),
+    conf: float = Query(0.50),
+    bad_seconds: float = Query(2.0),
+    use_clahe: bool = Query(False),
+):
+    if not (source.startswith("http://") or source.startswith("https://") or source.startswith("rtsp://")):
+        raise HTTPException(status_code=400, detail="URL stream harus diawali http://, https://, atau rtsp://")
+    return StreamingResponse(
+        engine.mjpeg_stream_generator(source, conf=conf, bad_seconds=bad_seconds, use_clahe=use_clahe),
+        media_type="multipart/x-mixed-replace; boundary=frame",
+    )
 
 
 @app.post("/api/analyze")
