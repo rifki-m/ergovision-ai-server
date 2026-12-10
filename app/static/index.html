@@ -83,7 +83,7 @@
       width: 100%; padding: 8px 10px; border-radius: 8px;
       border: 1px solid var(--border); background: #0f172a; color: var(--text); font-size: 0.9rem;
     }
-    .hidden { display: none; }
+    .hidden { display: none !important; }
     .meta-line { font-size: 0.82rem; color: var(--muted); }
   </style>
 </head>
@@ -131,7 +131,7 @@
 
       <div class="grid-2">
         <div class="live-stage">
-          <video id="liveVideo" autoplay playsinline muted class="hidden"></video>
+          <video id="liveVideo" autoplay playsinline muted disablePictureInPicture class="hidden"></video>
           <canvas id="liveOverlay" class="hidden"></canvas>
           <img id="ipStreamImg" class="hidden" alt="IP Camera Live Stream" />
           <div id="livePlaceholder" class="meta-line">Belum ada live stream aktif. Letakkan kamera HP di samping kursi (90° lateral).</div>
