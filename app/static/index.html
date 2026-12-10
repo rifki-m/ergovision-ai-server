@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ErgoVision AI — Smart Workspace Server</title>
+  <style>
+    :root {
+      --bg: #0f172a; --card: #1e293b; --border: #334155;
+      --text: #f1f5f9; --muted: #94a3b8;
+      --accent: #38bdf8; --good: #22c55e; --bad: #ef4444; --warn: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg); color: var(--text); line-height: 1.5;
+    }
+    header {
+      padding: 18px 28px; border-bottom: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
+      background: #111827;
+    }
+    header h1 { margin: 0; font-size: 1.25rem; }
+    header .sub { color: var(--muted); font-size: 0.85rem; }
+    .badge {
+      padding: 4px 10px; border-radius: 999px; font-size: 0.78rem; font-weight: 600;
+      background: #164e63; color: #67e8f9; border: 1px solid #0e7490;
+    }
+    .badge.ok { background: #14532d; color: #86efac; border-color: #166534; }
+    main { max-width: 1180px; margin: 22px auto; padding: 0 20px 40px; display: grid; gap: 18px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 18px 20px;
+    }
+    .card h2 { margin: 0 0 12px; font-size: 1.05rem; color: #e2e8f0; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+    .stat {
+      background: #0f172a; border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px;
+    }
+    .stat .label { font-size: 0.78rem; color: var(--muted); }
+    .stat .val { font-size: 1.35rem; font-weight: 700; margin-top: 4px; }
+    .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 14px; }
+    label { display: block; font-size: 0.82rem; color: var(--muted); margin-bottom: 4px; }
+    input[type="number"], input[type="file"], select {
+      width: 100%; padding: 8px 10px; border-radius: 8px;
+      border: 1px solid var(--border); background: #0f172a; color: var(--text); font-size: 0.9rem;
+    }
+    .check-row { display: flex; align-items: center; gap: 8px; margin-top: 22px; font-size: 0.85rem; }
+    .actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    button, a.btn {
+      padding: 10px 16px; border-radius: 8px; border: none; font-weight: 600;
+      cursor: pointer; font-size: 0.9rem; text-decoration: none; display: inline-flex; align-items: center; gap: 6px;
+    }
+    button.primary { background: var(--accent); color: #082f49; }
+    button.secondary { background: #334155; color: var(--text); }
+    a.btn { background: #1e3a5f; color: #bae6fd; border: 1px solid #0369a1; font-size: 0.82rem; padding: 7px 12px; }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    #statusBox { margin-top: 10px; font-size: 0.88rem; color: #fde68a; }
+    .alert-banner {
+      padding: 12px 16px; border-radius: 10px; font-weight: 600; margin-bottom: 14px;
+      background: rgba(239, 68, 68, 0.16); border: 1px solid var(--bad); color: #fecaca;
+    }
+    .alert-banner.safe {
+      background: rgba(34, 197, 94, 0.14); border-color: var(--good); color: #bbf7d0;
+    }
+    video, img.sample {
+      width: 100%; max-height: 400px; object-fit: contain;
+      background: #020617; border-radius: 8px; border: 1px solid var(--border);
+    }
+    canvas { width: 100%; height: 190px; background: #020617; border-radius: 8px; border: 1px solid var(--border); }
+    .hidden { display: none; }
+    .meta-line { font-size: 0.82rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>ErgoVision AI — Smart Workspace Dashboard</h1>
+      <div class="sub">Pemantauan Postur Duduk Lateral berbasis YOLOv5s (Ubuntu Server Deployment)</div>
+    </div>
+    <div style="display:flex; gap:8px; align-items:center;">
+      <span id="healthBadge" class="badge">Memeriksa server...</span>
+      <a class="btn" href="/docs" target="_blank">API Docs (/docs)</a>
+    </div>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>1. Analisis Video Postur Duduk (Sudut Samping)</h2>
+      <div class="controls">
+        <div>
+          <label for="videoFile">Upload Video MP4 (opsional)</label>
+          <input id="videoFile" type="file" accept="video/mp4,video/*" />
+        </div>
+        <div>
+          <label for="conf">Confidence Threshold</label>
+          <input id="conf" type="number" step="0.05" min="0.1" max="0.95" value="0.50" />
+        </div>
+        <div>
+          <label for="stride">Frame Stride (1=semua, 2=2x cepat)</label>
+          <input id="stride" type="number" min="1" max="5" value="2" />
+        </div>
+        <div>
+          <label for="badSec">Ambang Alert Postur Buruk (detik)</label>
+          <input id="badSec" type="number" step="0.5" min="0.5" max="10" value="2.0" />
+        </div>
+        <div class="check-row">
+          <input id="clahe" type="checkbox" />
+          <label for="clahe" style="margin:0;color:var(--text);">Aktifkan CLAHE (Antisipasi CCTV / Cahaya Rendah)</label>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button id="btnUpload" class="primary" onclick="runAnalyze(false)">Analisis Video Upload</button>
+        <button id="btnDemo" class="secondary" onclick="runAnalyze(true)">Jalankan Video Demo Bawaan</button>
+      </div>
+      <div id="statusBox"></div>
+    </section>
+
+    <section id="resultSection" class="card hidden">
+      <h2>2. Hasil Deteksi & Evaluasi Performa Server</h2>
+      <div id="alertBanner" class="alert-banner"></div>
+
+      <div class="stats" style="margin-bottom:16px;">
+        <div class="stat"><div class="label">Frame Diproses</div><div class="val" id="mFrames">-</div></div>
+        <div class="stat"><div class="label">sitting_good</div><div class="val" style="color:var(--good)" id="mGood">-</div></div>
+        <div class="stat"><div class="label">sitting_bad</div><div class="val" style="color:var(--bad)" id="mBad">-</div></div>
+        <div class="stat"><div class="label">Jumlah Alert</div><div class="val" style="color:var(--warn)" id="mAlerts">-</div></div>
+        <div class="stat"><div class="label">Mean Confidence</div><div class="val" id="mConf">-</div></div>
+        <div class="stat"><div class="label">Kecepatan Server</div><div class="val" id="mFps">-</div></div>
+      </div>
+
+      <div class="grid-2" style="margin-bottom:16px;">
+        <div>
+          <label>Video Hasil Deteksi (YOLOv5s)</label>
+          <video id="outVideo" controls playsinline></video>
+          <div id="videoNote" class="meta-line" style="margin-top:6px;"></div>
+        </div>
+        <div>
+          <label>Timeline Postur & Confidence (Hijau = good, Merah = bad, Garis Kuning = Alert)</label>
+          <canvas id="timelineCanvas" width="640" height="220"></canvas>
+          <div class="grid-2" style="margin-top:12px;">
+            <div>
+              <label>Contoh sitting_good</label>
+              <img id="imgGood" class="sample hidden" alt="sitting_good" />
+            </div>
+            <div>
+              <label>Contoh sitting_bad</label>
+              <img id="imgBad" class="sample hidden" alt="sitting_bad" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="actions">
+        <a id="dlVideo" class="btn" href="#">Unduh Video MP4</a>
+        <a id="dlCsv" class="btn" href="#">Unduh detections.csv</a>
+        <a id="dlJson" class="btn" href="#">Unduh summary.json</a>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>3. Informasi Infrastruktur & Model Server</h2>
+      <div id="envInfo" class="meta-line">Memuat informasi server...</div>
+    </section>
+  </main>
+
+  <script>
+    async function loadHealth() {
+      try {
+        const r = await fetch('/api/health');
+        const d = await r.json();
+        const m = d.model;
+        const b = document.getElementById('healthBadge');
+        b.textContent = `ONLINE • ${m.architecture} (${m.device.toUpperCase()})`;
+        b.classList.add('ok');
+        document.getElementById('envInfo').textContent =
+          `Model: ${m.weights} (${(m.parameters/1e6).toFixed(2)}M params, load ${m.model_load_s}s) | ` +
+          `Kelas: ${Object.values(m.classes).join(', ')} | ` +
+          `Python ${m.env.python} • PyTorch ${m.env.torch} • OS: ${m.env.os}`;
+      } catch (e) {
+        document.getElementById('healthBadge').textContent = 'OFFLINE';
+      }
+    }
+
+    async function runAnalyze(isDemo) {
+      const btnU = document.getElementById('btnUpload');
+      const btnD = document.getElementById('btnDemo');
+      const status = document.getElementById('statusBox');
+
+      const fd = new FormData();
+      fd.append('conf', document.getElementById('conf').value);
+      fd.append('frame_stride', document.getElementById('stride').value);
+      fd.append('bad_seconds', document.getElementById('badSec').value);
+      fd.append('use_clahe', document.getElementById('clahe').checked);
+
+      let url = '/api/demo';
+      if (!isDemo) {
+        const fileInput = document.getElementById('videoFile');
+        if (!fileInput.files.length) {
+          status.textContent = 'Pilih file video MP4 terlebih dahulu, atau klik "Jalankan Video Demo Bawaan".';
+          return;
+        }
+        fd.append('file', fileInput.files[0]);
+        url = '/api/analyze';
+      }
+
+      btnU.disabled = true; btnD.disabled = true;
+      status.textContent = 'Sedang memproses video dengan YOLOv5s di server CPU... mohon tunggu ±15–30 detik.';
+
+      try {
+        const r = await fetch(url, { method: 'POST', body: fd });
+        const data = await r.json();
+        if (!r.ok) throw new Error(data.detail || 'Gagal memproses video.');
+        renderResult(data);
+        status.textContent = `Selesai memproses ${data.frames_processed} frame (latensi rata-rata ${data.latency_ms_mean} ms / ${data.fps_cpu} FPS).`;
+      } catch (err) {
+        status.textContent = 'Error: ' + err.message;
+      } finally {
+        btnU.disabled = false; btnD.disabled = false;
+      }
+    }
+
+    function renderResult(d) {
+      document.getElementById('resultSection').classList.remove('hidden');
+      const banner = document.getElementById('alertBanner');
+      if (d.alerts_count > 0) {
+        banner.className = 'alert-banner';
+        banner.textContent = `ALERT POSTUR: Terdeteksi ${d.alerts_count}x postur buruk berkepanjangan (>= ${d.bad_seconds_threshold} dtk) pada detik ke-${d.alert_timestamps_s.join(', ')}.`;
+      } else {
+        banner.className = 'alert-banner safe';
+        banner.textContent = `POSTUR AMAN: Tidak ada postur buruk berkepanjangan (>= ${d.bad_seconds_threshold} dtk).`;
+      }
+
+      document.getElementById('mFrames').textContent = `${d.frames_processed}/${d.total_source_frames}`;
+      document.getElementById('mGood').textContent = `${d.classes_count.sitting_good}`;
+      document.getElementById('mBad').textContent = `${d.classes_count.sitting_bad}`;
+      document.getElementById('mAlerts').textContent = d.alerts_count;
+      document.getElementById('mConf').textContent = (d.mean_conf * 100).toFixed(1) + '%';
+      document.getElementById('mFps').textContent = `${d.fps_cpu} FPS (${d.latency_ms_mean} ms)`;
+
+      const vid = document.getElementById('outVideo');
+      vid.src = d.video_url + '?t=' + Date.now();
+      document.getElementById('videoNote').textContent = d.browser_playable_video
+        ? 'Video dikonversi ke H.264 (siap putar langsung di browser).'
+        : 'ffmpeg tidak terpasang — jika video tidak tampil di browser, klik "Unduh Video MP4" di bawah.';
+
+      const imgG = document.getElementById('imgGood');
+      if (d.good_img_url) { imgG.src = d.good_img_url; imgG.classList.remove('hidden'); } else { imgG.classList.add('hidden'); }
+      const imgB = document.getElementById('imgBad');
+      if (d.bad_img_url) { imgB.src = d.bad_img_url; imgB.classList.remove('hidden'); } else { imgB.classList.add('hidden'); }
+
+      document.getElementById('dlVideo').href = `/api/download/${d.job_id}/annotated.mp4`;
+      document.getElementById('dlCsv').href = d.csv_url;
+      document.getElementById('dlJson').href = d.json_url;
+
+      drawTimeline(d.timeline, d.alert_timestamps_s);
+    }
+
+    function drawTimeline(rows, alerts) {
+      const c = document.getElementById('timelineCanvas');
+      const ctx = c.getContext('2d');
+      const W = c.width, H = c.height, pad = 28;
+      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = '#020617'; ctx.fillRect(0, 0, W, H);
+      if (!rows.length) return;
+
+      const maxT = Math.max(rows[rows.length - 1].time_s, 1);
+      ctx.strokeStyle = '#334155'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(pad, H - pad); ctx.lineTo(W - 10, H - pad); ctx.stroke();
+
+      rows.forEach(r => {
+        const x = pad + (r.time_s / maxT) * (W - pad - 14);
+        const y = (H - pad) - r.confidence * (H - pad - 18);
+        ctx.fillStyle = r.class === 'sitting_good' ? '#22c55e' : (r.class === 'sitting_bad' ? '#ef4444' : '#94a3b8');
+        ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill();
+      });
+
+      ctx.strokeStyle = '#facc15'; ctx.setLineDash([5, 4]); ctx.lineWidth = 2;
+      alerts.forEach(t => {
+        const x = pad + (t / maxT) * (W - pad - 14);
+        ctx.beginPath(); ctx.moveTo(x, 10); ctx.lineTo(x, H - pad); ctx.stroke();
+      });
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#94a3b8'; ctx.font = '11px monospace';
+      ctx.fillText('0s', pad, H - 8);
+      ctx.fillText(maxT.toFixed(1) + 's', W - 44, H - 8);
+      ctx.fillText('conf 1.0', 4, 16);
+    }
+
+    loadHealth();
+  </script>
+</body>
+</html>
